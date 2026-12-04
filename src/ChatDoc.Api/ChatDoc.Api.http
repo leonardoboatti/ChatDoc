@@ -1,0 +1,26 @@
+@api = http://localhost:5080
+
+### Provedor e modelos em uso
+GET {{api}}/api/info
+
+### Documentos indexados
+GET {{api}}/api/documents
+
+### Enviar um PDF
+POST {{api}}/api/documents
+Content-Type: multipart/form-data; boundary=limite
+
+--limite
+Content-Disposition: form-data; name="file"; filename="politica-home-office.pdf"
+Content-Type: application/pdf
+
+< ../../exemplos/politica-home-office.pdf
+--limite--
+
+### Fazer uma pergunta
+POST {{api}}/api/chat
+Content-Type: application/json
+
+{
+  "question": "Quantos dias por semana posso trabalhar de casa?"
+}

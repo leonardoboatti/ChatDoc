@@ -1,0 +1,82 @@
+name: chatdoc
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: chatdoc
+      POSTGRES_USER: chatdoc
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-chatdoc}
+    ports:
+      - "5432:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chatdoc -d chatdoc"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Perfil "ollama": só sobe quando o provedor é o Ollama (docker compose --profile ollama up).
+  ollama:
+    image: ollama/ollama
+    profiles: ["ollama"]
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama-data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    # Para usar uma GPU NVIDIA, descomente:
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
+
+  # Baixa os modelos na primeira execução e termina. Nas próximas, eles já estão no volume.
+  ollama-init:
+    image: ollama/ollama
+    profiles: ["ollama"]
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - ollama pull ${OLLAMA_CHAT_MODEL:-llama3.2:3b} && ollama pull ${OLLAMA_EMBEDDING_MODEL:-nomic-embed-text}
+
+  api:
+    build: ./src/ChatDoc.Api
+    depends_on:
+      db:
+        condition: service_healthy
+      ollama-init:
+        condition: service_completed_successfully
+        required: false
+    environment:
+      ConnectionStrings__ChatDoc: Host=db;Port=5432;Database=chatdoc;Username=chatdoc;Password=${POSTGRES_PASSWORD:-chatdoc}
+      Ai__Provider: ${AI_PROVIDER:-Ollama}
+      Ai__Ollama__Endpoint: http://ollama:11434
+      Ai__Ollama__ChatModel: ${OLLAMA_CHAT_MODEL:-llama3.2:3b}
+      Ai__Ollama__EmbeddingModel: ${OLLAMA_EMBEDDING_MODEL:-nomic-embed-text}
+      Ai__OpenAI__ApiKey: ${OPENAI_API_KEY:-}
+    ports:
+      - "5080:8080"
+
+  web:
+    build: ./web
+    depends_on:
+      - api
+    ports:
+      - "${WEB_PORT:-3000}:80"
+
+volumes:
+  db-data:
+  ollama-data:
